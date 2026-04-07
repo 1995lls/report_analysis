@@ -1,0 +1,542 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="io.renren.modules.work.dao.AnalysisDao">
+
+    <!-- 3.2 各州市污染类型 Top2（大类和小类） -->
+    <select id="getTop2PollutionTypesByCity" resultType="map">
+        WITH base AS (
+        SELECT
+        w.event_city,
+        w.pollution_major_type,
+        w.pollution_type,
+        w.report_time,
+        w.platform
+        FROM work_orders w
+        WHERE w.event_city IS NOT NULL
+        AND (w.order_status IS NULL OR w.order_status != '不受理')
+        <if test="platform != null and platform != ''">
+            AND w.platform = #{platform}
+        </if>
+        <if test="startTime != null and startTime != ''">
+            AND w.report_time <![CDATA[>=]]> #{startTime}
+        </if>
+        <if test="endTime != null and endTime != ''">
+            AND w.report_time <![CDATA[<]]> DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+        AND w.pollution_type !=''
+        ),
+
+        city_major_split AS (
+        SELECT
+        b.event_city,
+        TRIM(jt.pollution_major_type) AS pollution_major_type
+        FROM base b,
+        JSON_TABLE(
+        CONCAT('["', REPLACE(b.pollution_major_type, ',', '","'), '"]'),
+        '$[*]' COLUMNS (pollution_major_type VARCHAR(50) PATH '$')
+        ) jt
+        WHERE b.pollution_major_type IS NOT NULL
+        ),
+
+        city_major_stat AS (
+        SELECT
+        event_city,
+        pollution_major_type,
+        COUNT(*) AS cnt
+        FROM city_major_split
+        GROUP BY event_city, pollution_major_type
+        ),
+
+        city_major_top2 AS (
+        SELECT *
+        FROM (
+        SELECT *,
+        ROW_NUMBER() OVER (PARTITION BY event_city ORDER BY cnt DESC) rn
+        FROM city_major_stat
+        ) t
+        WHERE rn &lt;= 2
+        ),
+
+        city_minor_split AS (
+        SELECT
+        b.event_city,
+        TRIM(jt.pollution_type) AS pollution_type
+        FROM base b,
+        JSON_TABLE(
+        CONCAT('["', REPLACE(b.pollution_type, ',', '","'), '"]'),
+        '$[*]' COLUMNS (pollution_type VARCHAR(50) PATH '$')
+        ) jt
+        WHERE b.pollution_type IS NOT NULL
+        ),
+
+        city_minor_stat AS (
+        SELECT
+        event_city,
+        pollution_type,
+        COUNT(*) AS cnt
+        FROM city_minor_split
+        GROUP BY event_city, pollution_type
+        ),
+
+        city_minor_top2 AS (
+        SELECT *
+        FROM (
+        SELECT *,
+        ROW_NUMBER() OVER (PARTITION BY event_city ORDER BY cnt DESC) rn
+        FROM city_minor_stat
+        ) t
+        WHERE rn &lt;= 2
+        )
+
+        SELECT
+        m.event_city AS region,
+        GROUP_CONCAT(DISTINCT m.pollution_major_type ORDER BY m.cnt DESC SEPARATOR '、') AS major_types,
+        GROUP_CONCAT(DISTINCT n.pollution_type ORDER BY n.cnt DESC SEPARATOR '、') AS minor_types
+        FROM city_major_top2 m
+        JOIN city_minor_top2 n
+        ON m.event_city = n.event_city
+        GROUP BY m.event_city
+        ORDER BY m.event_city
+    </select>
+
+    <!-- 3.3 各区县污染类型 Top2（大类和小类） -->
+    <select id="getTop2PollutionTypesByDistrict" resultType="map">
+        WITH base AS (
+        SELECT
+        event_city,
+        event_district,
+        pollution_major_type,
+        pollution_type,
+        report_time,
+        platform
+        FROM work_orders
+        WHERE event_city IS NOT NULL
+        AND event_district IS NOT NULL
+        AND (order_status IS NULL OR order_status != '不受理')
+        AND pollution_type !=''
+        <if test="platform != null">
+            AND platform = #{platform}
+        </if>
+        <if test="startTime != null and startTime != ''">
+            AND report_time <![CDATA[>=]]> #{startTime}
+        </if>
+        <if test="endTime != null and endTime != ''">
+            AND report_time <![CDATA[<]]> DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+        ),
+
+        major_stat AS (
+        SELECT
+        event_city,
+        event_district,
+        pollution_major_type,
+        COUNT(*) cnt
+        FROM base
+        WHERE pollution_major_type IS NOT NULL
+        GROUP BY event_city, event_district, pollution_major_type
+        ),
+        major_top2 AS (
+        SELECT *
+        FROM (
+        SELECT *,
+        ROW_NUMBER() OVER (
+        PARTITION BY event_city, event_district
+        ORDER BY cnt DESC
+        ) rn
+        FROM major_stat
+        ) t
+        WHERE rn &lt;= 2
+        ),
+
+        minor_split AS (
+        SELECT
+        b.event_city,
+        b.event_district,
+        TRIM(jt.pollution_type) AS pollution_type
+        FROM base b,
+        JSON_TABLE(
+        CONCAT('["', REPLACE(b.pollution_type, ',', '","'), '"]'),
+        '$[*]' COLUMNS (pollution_type VARCHAR(100) PATH '$')
+        ) jt
+        WHERE b.pollution_type IS NOT NULL
+        ),
+        minor_stat AS (
+        SELECT
+        event_city,
+        event_district,
+        pollution_type,
+        COUNT(*) cnt
+        FROM minor_split
+        GROUP BY event_city, event_district, pollution_type
+        ),
+        minor_top2 AS (
+        SELECT *
+        FROM (
+        SELECT *,
+        ROW_NUMBER() OVER (
+        PARTITION BY event_city, event_district
+        ORDER BY cnt DESC
+        ) rn
+        FROM minor_stat
+        ) t
+        WHERE rn &lt;= 2
+        )
+
+        SELECT
+        m.event_district AS region,
+        m.event_city AS city,
+        GROUP_CONCAT(DISTINCT m.pollution_major_type ORDER BY m.cnt DESC SEPARATOR '、') AS major_types,
+        GROUP_CONCAT(DISTINCT n.pollution_type ORDER BY n.cnt DESC SEPARATOR '、') AS minor_types
+        FROM major_top2 m
+        JOIN minor_top2 n
+        ON m.event_city = n.event_city
+        AND m.event_district = n.event_district
+        GROUP BY m.event_city, m.event_district
+        ORDER BY m.event_city, m.event_district
+    </select>
+
+    <!-- 表10：指定年份范围内前10污染类型年度统计（动态年份列） -->
+    <select id="getTop10PollutionTypesByYear" resultType="map" parameterType="map">
+        WITH yearly_stats AS (
+        SELECT
+        TRIM(jt.pollution_type) AS pollution_type,
+        YEAR(w.report_time) AS yr,
+        COUNT(*) AS cnt
+        FROM work_orders w,
+        JSON_TABLE(
+        CONCAT('["', REPLACE(w.${type}, ',', '","'), '"]'),
+        '$[*]' COLUMNS (
+        pollution_type VARCHAR(50) PATH '$'
+        )
+        ) jt
+        WHERE w.${type} IS NOT NULL
+        AND TRIM(w.${type}) != ''
+        AND (w.order_status IS NULL OR w.order_status != '不受理')
+        <if test="platform != null and platform != ''">
+            AND w.platform = #{platform}
+        </if>
+        <if test="startTime != null and startTime != ''">
+            AND w.report_time &gt;= #{startTime}
+        </if>
+        <if test="endTime != null and endTime != ''">
+            AND w.report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+        AND TRIM(jt.pollution_type) != ''
+        GROUP BY TRIM(jt.pollution_type), YEAR(w.report_time)
+        ),
+
+        total_stats AS (
+        SELECT
+        pollution_type,
+        SUM(cnt) AS total_cnt
+        FROM yearly_stats
+        GROUP BY pollution_type
+        ORDER BY total_cnt DESC
+        <if test="limit != null">
+            LIMIT ${limit}
+        </if>
+        )
+
+        SELECT
+        t.pollution_type AS pollutionType,
+        ${yearColumns},
+        t.total_cnt AS total,
+        ROW_NUMBER() OVER (ORDER BY t.total_cnt DESC) AS ranking
+        FROM total_stats t
+        ${yearJoins}
+        ORDER BY t.total_cnt DESC
+    </select>
+
+    <!-- 图8：指定年份范围内前10污染大类/小类年度趋势 -->
+    <select id="getTop10PollutionTrendByYear" resultType="map" parameterType="map">
+        WITH yearly_stats AS (
+        SELECT
+        TRIM(jt.pollution_type) AS pollution_type,
+        YEAR(w.report_time) AS year_val,
+        COUNT(*) AS quantity
+        FROM work_orders w,
+        JSON_TABLE(
+        CONCAT('["', REPLACE(w.${type}, ',', '","'), '"]'),
+        '$[*]' COLUMNS (
+        pollution_type VARCHAR(50) PATH '$'
+        )
+        ) jt
+        WHERE w.${type} IS NOT NULL
+        AND TRIM(w.${type}) != ''
+        AND (w.order_status IS NULL OR w.order_status != '不受理')
+        <if test="platform != null and platform != ''">
+            AND w.platform = #{platform}
+        </if>
+        <if test="startTime != null and startTime != ''">
+            AND w.report_time &gt;= #{startTime}
+        </if>
+        <if test="endTime != null and endTime != ''">
+            AND w.report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+        AND TRIM(jt.pollution_type) != ''
+        GROUP BY TRIM(jt.pollution_type), YEAR(w.report_time)
+        ),
+
+        top10_types AS (
+        SELECT
+        pollution_type
+        FROM yearly_stats
+        GROUP BY pollution_type
+        ORDER BY SUM(quantity) DESC
+        <if test="limit != null">
+            LIMIT ${limit}
+        </if>
+        )
+
+        SELECT
+        ys.pollution_type AS pollutionType,
+        ys.year_val,
+        ys.quantity
+        FROM yearly_stats ys
+        INNER JOIN top10_types t
+        ON ys.pollution_type = t.pollution_type
+        ORDER BY ys.pollution_type, ys.year_val
+    </select>
+
+    <!-- 按县市区统计投诉举报数量（按总数降序 + 排名） -->
+    <select id="getComplaintsByCounty" resultType="map">
+        SELECT
+        ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC) AS ranking,
+        event_district AS district,
+        event_city AS city,
+        COUNT(*) AS quantity
+        FROM work_orders
+        WHERE event_district IS NOT NULL
+        AND event_city IS NOT NULL
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        <if test="startTime!= null and startTime != ''">
+            AND report_time >= #{startTime}
+        </if>
+        <if test="endTime!= null and endTime != ''">
+            AND report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+        GROUP BY event_district, event_city
+        ORDER BY quantity DESC
+    </select>
+
+    <!-- 前十区县按年份统计趋势 -->
+    <select id="getComplaintsByCountyTrend" resultType="map">
+        SELECT
+        w.event_city AS city,
+        w.event_district AS district,
+        YEAR(w.report_time) AS year,
+        COUNT(*) AS quantity
+        FROM work_orders w
+        INNER JOIN (
+        SELECT
+        event_city,
+        event_district
+        FROM work_orders
+        WHERE event_district IS NOT NULL
+        AND event_city IS NOT NULL
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        <if test="startTime!= null and startTime != ''">
+            AND report_time >= #{startTime}
+        </if>
+        <if test="endTime!= null and endTime != ''">
+            AND report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+        GROUP BY event_city, event_district
+        ORDER BY COUNT(*) DESC
+        LIMIT 10
+        ) t
+        ON w.event_city = t.event_city
+        AND w.event_district = t.event_district
+        WHERE w.event_district IS NOT NULL
+        AND w.event_city IS NOT NULL
+        AND w.report_time IS NOT NULL
+        AND (w.order_status IS NULL OR w.order_status != '不受理')
+        <if test="platform!= null and platform != ''">
+            AND w.platform = #{platform}
+        </if>
+        <if test="startTime!= null and startTime != ''">
+            AND w.report_time >= #{startTime}
+        </if>
+        <if test="endTime!= null and endTime != ''">
+            AND w.report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+        GROUP BY w.event_city, w.event_district, YEAR(w.report_time)
+        ORDER BY SUM(1) DESC, w.event_city, w.event_district, year
+    </select>
+
+    <!-- analysisDao.xml -->
+    <select id="getComplaintsByYearAndPlatform" resultType="map">
+        SELECT
+        CAST(YEAR(report_time) AS SIGNED) AS year,
+        CASE platform
+        WHEN 1 THEN '12345'
+        WHEN 0 THEN '部平台'
+        ELSE '未知'
+        END AS channel,
+        COUNT(*) AS cnt
+        FROM work_orders
+        WHERE platform IN (0, 1)
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="startTime!= null and startTime != ''">
+            AND report_time >= #{startTime}
+        </if>
+        <if test="endTime!= null and endTime != ''">
+            AND report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        GROUP BY CAST(YEAR(report_time) AS SIGNED), platform
+        ORDER BY year, platform
+    </select>
+
+    <!-- 获取云南省州市投诉举报件数量统计 -->
+    <select id="getYunnanCityStats" resultType="map">
+        SELECT
+        event_city as cityName,
+        COUNT(*) as quantity
+        FROM work_orders
+        WHERE 1=1
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        <if test="startTime != null and startTime != ''">
+            AND report_time >= #{startTime}
+        </if>
+        <if test="endTime != null and endTime != ''">
+            AND report_time &lt;= #{endTime}
+        </if>
+        AND event_city IS NOT NULL
+        AND event_city != ''
+        GROUP BY event_city
+        ORDER BY quantity DESC
+    </select>
+
+    <!-- 按州市 + 年份统计投诉量 -->
+    <select id="getComplaintsByCityAndYear" resultType="map">
+        SELECT
+        event_city,
+        YEAR(report_time) AS report_year,
+        COUNT(*) AS cnt
+        FROM work_orders
+        WHERE 1=1
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        AND report_time &gt;= #{startTime}
+        AND report_time &lt;= #{endTime}
+        AND event_city IS NOT NULL
+        AND TRIM(event_city) != ''
+        GROUP BY event_city, YEAR(report_time)
+        ORDER BY event_city, report_year
+    </select>
+
+    <select id="getMonthlyComplaintsByCityComparison" resultType="map">
+        WITH cities AS (
+        SELECT DISTINCT event_city FROM work_orders
+        WHERE event_city IS NOT NULL
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        ),
+        current_data AS (
+        SELECT event_city, COUNT(*) AS cnt
+        FROM work_orders
+        WHERE 1=1
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        AND DATE_FORMAT(report_time, '%Y-%m') = #{currentMonth}
+        GROUP BY event_city
+        ),
+        last_month_data AS (
+        SELECT event_city, COUNT(*) AS cnt
+        FROM work_orders
+        WHERE 1=1
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        AND DATE_FORMAT(report_time, '%Y-%m') = #{lastMonth}
+        GROUP BY event_city
+        ),
+        last_year_same_month AS (
+        SELECT event_city, COUNT(*) AS cnt
+        FROM work_orders
+        WHERE 1=1
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        AND DATE_FORMAT(report_time, '%Y-%m') = #{sameMonthLastYear}
+        GROUP BY event_city
+        ),
+        ytd_current AS (
+        SELECT event_city, COUNT(*) AS cnt
+        FROM work_orders
+        WHERE 1=1
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        AND report_time >= CONCAT(#{yearStart}, '-01')
+        AND report_time &lt;= LAST_DAY(CONCAT(#{currentMonthEnd}, '-01'))
+        GROUP BY event_city
+        ),
+        ytd_last_year AS (
+        SELECT event_city, COUNT(*) AS cnt
+        FROM work_orders
+        WHERE 1=1
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        AND report_time >= CONCAT(#{lastYearStart}, '-01')
+        AND report_time &lt;= LAST_DAY(CONCAT(#{lastYearEnd}, '-01'))
+        GROUP BY event_city
+        )
+        SELECT
+        c.event_city AS `州（市）`,
+        COALESCE(curr.cnt, 0) AS `current_month`,
+        COALESCE(last_m.cnt, 0) AS `last_month`,
+        COALESCE(last_y.cnt, 0) AS `same_month_last_year`,
+        COALESCE(ytd_curr.cnt, 0) AS `ytd_current`,
+        COALESCE(ytd_last.cnt, 0) AS `ytd_last_year`
+        FROM cities c
+        LEFT JOIN current_data curr ON c.event_city = curr.event_city
+        LEFT JOIN last_month_data last_m ON c.event_city = last_m.event_city
+        LEFT JOIN last_year_same_month last_y ON c.event_city = last_y.event_city
+        LEFT JOIN ytd_current ytd_curr ON c.event_city = ytd_curr.event_city
+        LEFT JOIN ytd_last_year ytd_last ON c.event_city = ytd_last.event_city
+        ORDER BY COALESCE(curr.cnt, 0) DESC
+    </select>
+
+    <select id="getMonthlyComplaintsByYear" resultType="map">
+        SELECT
+        MONTH(report_time) AS month,
+        COUNT(*) AS count
+        FROM work_orders
+        WHERE 1=1
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        AND YEAR(report_time) = #{year}
+        AND MONTH(report_time) BETWEEN 1 AND #{maxMonth}
+        AND report_time IS NOT NULL
+        GROUP BY MONTH(report_time)
+        ORDER BY month
+    </select>
+
+</mapper>

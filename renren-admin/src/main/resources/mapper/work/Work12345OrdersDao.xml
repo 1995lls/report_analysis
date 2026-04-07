@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="io.renren.modules.work.dao.Work12345OrdersDao">
+
+    <resultMap type="io.renren.modules.work.entity.Work12345OrdersEntity" id="work12345OrdersMap">
+        <result property="id" column="id"/>
+        <result property="acceptNo" column="accept_no"/>
+        <result property="platform" column="platform"/>
+        <result property="caseType" column="case_type"/>
+        <result property="subjectType" column="subject_type"/>
+        <result property="orderStatus" column="order_status"/>
+        <result property="name" column="name"/>
+        <result property="phone" column="phone"/>
+        <result property="contact" column="contact"/>
+        <result property="category" column="category"/>
+        <result property="reportMethod" column="report_method"/>
+        <result property="registerBelong" column="register_belong"/>
+        <result property="affiliation" column="affiliation"/>
+        <result property="majorCategory" column="major_category"/>
+        <result property="industry" column="industry"/>
+        <result property="operatorNo" column="operator_no"/>
+        <result property="operatorName" column="operator_name"/>
+        <result property="reviewerNo" column="reviewer_no"/>
+        <result property="reviewerName" column="reviewer_name"/>
+        <result property="handleMode" column="handle_mode"/>
+        <result property="eventCity" column="event_city"/>
+        <result property="eventDistrict" column="event_district"/>
+        <result property="eventTown" column="event_town"/>
+        <result property="contractorCity" column="contractor_city"/>
+        <result property="contractorDistrict" column="contractor_district"/>
+        <result property="contractorUnit" column="contractor_unit"/>
+        <result property="reportContent" column="report_content"/>
+        <result property="handleDeadline" column="handle_deadline"/>
+        <result property="handleDays" column="handle_days"/>
+        <result property="handleResult" column="handle_result"/>
+        <result property="reply" column="reply"/>
+        <result property="archiveUnit" column="archive_unit"/>
+        <result property="transferTag" column="transfer_tag"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="type" column="type"/>
+    </resultMap>
+
+
+</mapper>

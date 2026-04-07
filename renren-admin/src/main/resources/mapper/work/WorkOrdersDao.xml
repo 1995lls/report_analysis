@@ -1,0 +1,371 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="io.renren.modules.work.dao.WorkOrdersDao">
+
+    <resultMap type="io.renren.modules.work.entity.WorkOrdersEntity" id="workOrdersMap">
+        <result property="id" column="id"/>
+        <result property="workId" column="work_id"/>
+        <result property="detailedAddress" column="detailed_address"/>
+        <result property="acceptNo" column="accept_no"/>
+        <result property="platform" column="platform"/>
+        <result property="eventCity" column="event_city"/>
+        <result property="eventDistrict" column="event_district"/>
+        <result property="eventTown" column="event_town"/>
+        <result property="caseType" column="case_type"/>
+        <result property="reportTime" column="report_time"/>
+        <result property="name" column="name"/>
+        <result property="phone" column="phone"/>
+        <result property="contact" column="contact"/>
+        <result property="reportMethod" column="report_method"/>
+        <result property="reportTarget" column="report_target"/>
+        <result property="orderStatus" column="order_status"/>
+        <result property="reportContent" column="report_content"/>
+        <result property="additionalDescription" column="additional_description"/>
+        <result property="rejectionOpinion" column="rejection_opinion"/>
+        <result property="industryType" column="industry_type"/>
+        <result property="industryMajorType" column="industry_major_type"/>
+        <result property="pollutionMajorType" column="pollution_major_type"/>
+        <result property="pollutionType" column="pollution_type"/>
+        <result property="handleDeadline" column="handle_deadline"/>
+        <result property="handleDays" column="handle_days"/>
+        <result property="handleResult" column="handle_result"/>
+        <result property="contractorCity" column="contractor_city"/>
+        <result property="contractorDistrict" column="contractor_district"/>
+        <result property="contractorUnit" column="contractor_unit"/>
+        <result property="isRepeatComplaint" column="is_repeat_complaint"/>
+        <result property="involveDrinkingWater" column="involve_drinking_water"/>
+        <result property="involvePlateauLake" column="involve_plateau_lake"/>
+        <result property="involvePhosphogypsum" column="involve_phosphogypsum"/>
+        <result property="involveHeavyMetal" column="involve_heavy_metal"/>
+        <result property="involveWorkstyleIssue" column="involve_workstyle_issue"/>
+        <result property="creator" column="creator"/>
+        <result property="createDate" column="create_date"/>
+        <result property="updater" column="updater"/>
+        <result property="updateDate" column="update_date"/>
+        <result property="solidWasteType" column="solid_waste_type"/>
+        <result property="type" column="type"/>
+    </resultMap>
+
+    <!-- 根据平台类型删除工作订单 -->
+    <delete id="deleteByPlatform" parameterType="java.lang.Integer">
+        DELETE FROM work_orders
+        WHERE platform = #{platform}
+    </delete>
+    <select id="selectExistingAcceptNos" resultType="java.lang.String">
+        SELECT accept_no
+        FROM work_orders
+        WHERE platform = #{platform}
+          and
+              accept_no IN
+        <foreach collection="acceptNos" item="no" open="(" close=")" separator=",">
+            #{no}
+        </foreach>
+    </select>
+
+    <select id="selectUnHandledOrders"
+            resultType="io.renren.modules.work.entity.WorkOrdersEntity">
+        SELECT *
+        FROM work_orders
+        WHERE involve_drinking_water = 3
+           OR involve_plateau_lake = 3
+           OR involve_phosphogypsum = 3
+           OR involve_heavy_metal = 3
+           OR involve_workstyle_issue = 3
+    </select>
+
+    <update id="updateInvolveFlags">
+        UPDATE work_orders
+        SET involve_drinking_water = #{water},
+            involve_plateau_lake = #{lake},
+            involve_phosphogypsum = #{phosphogypsum},
+            involve_heavy_metal = #{heavyMetal},
+            involve_workstyle_issue = #{workstyle}
+        WHERE id = #{id}
+    </update>
+
+    <!-- 表6：全省前10行业统计（数量 + 占比 + 排名） -->
+    <select id="getTop10IndustryStats" resultType="map">
+        SELECT
+            industry_type AS industry,
+            COUNT(*) AS quantity,
+            ROUND(COUNT(*) * 100.0 / (
+                SELECT COUNT(*)
+                FROM work_orders
+                WHERE industry_type IS NOT NULL
+        AND industry_type !=''
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="startTime!= null and startTime != ''">
+            AND report_time >= #{startTime}
+        </if>
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        <if test="endTime!= null and endTime != ''">
+            AND report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+            ), 2) AS ratio,
+            ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC) AS ranking
+        FROM work_orders
+        WHERE industry_type IS NOT NULL
+        AND (order_status IS NULL OR order_status != '不受理')
+        AND industry_type !=''
+        <if test="startTime!= null and startTime != ''">
+            AND report_time >= #{startTime}
+        </if>
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        <if test="endTime!= null and endTime != ''">
+            AND report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+        GROUP BY industry_type
+        ORDER BY quantity DESC
+            LIMIT 10
+    </select>
+
+    <!-- 图5：前10行业的年度趋势（先确定前10行业，再按年展开） -->
+    <select id="getTop10IndustryTrendByYear" resultType="map">
+        WITH top10_industries AS (
+            SELECT industry_type
+            FROM work_orders
+            WHERE industry_type IS NOT NULL
+        AND industry_type !=''
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="startTime!= null and startTime != ''">
+            AND report_time >= #{startTime}
+        </if>
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        <if test="endTime!= null and endTime != ''">
+            AND report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+            GROUP BY industry_type
+            ORDER BY COUNT(*) DESC
+            LIMIT 10
+            )
+        SELECT
+            w.industry_type AS industry,
+            YEAR(w.report_time) AS year_val,
+            COUNT(*) AS quantity
+        FROM work_orders w
+            INNER JOIN top10_industries t ON w.industry_type = t.industry_type
+        WHERE w.industry_type IS NOT NULL
+        AND w.industry_type !=''
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="startTime!= null and startTime != ''">
+            AND w.report_time >= #{startTime}
+        </if>
+        <if test="platform!= null and platform != ''">
+            AND w.platform = #{platform}
+        </if>
+        <if test="endTime!= null and endTime != ''">
+            AND w.report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+        GROUP BY w.industry_type, YEAR(w.report_time)
+        ORDER BY w.industry_type, year_val
+    </select>
+
+    <!-- 3.2 各州（市）分别进行行业分类统计 - 各州市前3行业 -->
+    <select id="getTop3IndustriesByAllCities" resultType="map">
+        SELECT
+            event_city as city,
+            GROUP_CONCAT(industry_type ORDER BY cnt DESC SEPARATOR ',') as top3_industries
+        FROM (
+                 SELECT
+                     event_city,
+                     industry_type,
+                     COUNT(*) as cnt,
+                     ROW_NUMBER() OVER (PARTITION BY event_city ORDER BY COUNT(*) DESC) as rn
+                 FROM work_orders
+                 WHERE event_city IS NOT NULL AND industry_type IS NOT NULL AND (order_status IS NULL OR order_status != '不受理')
+        AND industry_type !=''
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="startTime!= null and startTime != ''">
+            AND report_time >= #{startTime}
+        </if>
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        <if test="endTime!= null and endTime != ''">
+            AND report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+                 GROUP BY event_city, industry_type
+             ) t
+        WHERE rn &lt;= 3
+        GROUP BY event_city
+    </select>
+
+    <!-- 3.3 各县（市、区）分别进行行业分类统计 - 各区县前3行业 -->
+    <select id="getTop3IndustriesByAllDistricts" resultType="map">
+        SELECT
+            event_district as district,
+            event_city as city,
+            GROUP_CONCAT(industry_type ORDER BY cnt DESC SEPARATOR ',') as top3_industries
+        FROM (
+                 SELECT
+                     event_district,
+                     event_city,
+                     industry_type,
+                     COUNT(*) as cnt,
+                     ROW_NUMBER() OVER (PARTITION BY event_district ORDER BY COUNT(*) DESC) as rn
+                 FROM work_orders
+                 WHERE event_district IS NOT NULL AND industry_type IS NOT NULL AND (order_status IS NULL OR order_status != '不受理')
+        AND industry_type !=''
+        AND (order_status IS NULL OR order_status != '不受理')
+        <if test="startTime!= null and startTime != ''">
+            AND report_time >= #{startTime}
+        </if>
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        <if test="endTime!= null and endTime != ''">
+            AND report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+                 GROUP BY event_district, event_city, industry_type
+             ) t
+        WHERE rn &lt;= 3
+        GROUP BY event_district, event_city
+    </select>
+    <!-- 按行业统计州市数量分布 -->
+    <select id="getCategoryRegionDistribution" resultType="map">
+        SELECT
+        <choose>
+            <!-- 污染类型：需要拆分 -->
+            <when test="needSplit">
+                jt.category AS category
+            </when>
+            <!-- 行业：直接使用字段 -->
+            <otherwise>
+                w.${categoryColumn} AS category
+            </otherwise>
+        </choose>,
+        w.${regionColumn} AS region,
+        COUNT(*) AS cnt
+        FROM work_orders w
+
+        <!-- 污染类型拆分 -->
+        <if test="needSplit">
+            JOIN JSON_TABLE(
+            CONCAT(
+            '["',
+            REPLACE(w.${categoryColumn}, ',', '","'),
+            '"]'
+            ),
+            '$[*]' COLUMNS (category VARCHAR(50) PATH '$')
+            ) jt
+        </if>
+
+        WHERE w.${categoryColumn} IS NOT NULL
+        AND (w.order_status IS NULL OR w.order_status != '不受理')
+        AND w.${regionColumn} IS NOT NULL
+
+        <if test="startTime != null and startTime != ''">
+            AND w.report_time >= #{startTime}
+        </if>
+        <if test="endTime != null and endTime != ''">
+            AND w.report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+        <if test="platform != null and platform != ''">
+            AND w.platform = #{platform}
+        </if>
+        AND w.industry_type !=''
+        GROUP BY category, w.${regionColumn}
+    </select>
+
+
+    <!-- 获取前N个行业类型 -->
+    <select id="getTopIndustriesByCount" resultType="string">
+        SELECT industry_type
+        FROM work_orders
+        WHERE industry_type IS NOT NULL
+        AND (order_status IS NULL OR order_status != '不受理')
+        and industry_type !=''
+        <if test="startTime!= null and startTime != ''">
+            AND report_time >= #{startTime}
+        </if>
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        <if test="endTime!= null and endTime != ''">
+            AND report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+        GROUP BY industry_type
+        ORDER BY COUNT(*) DESC
+            LIMIT #{limit}
+    </select>
+
+    <!-- 获取前N个污染类型 -->
+    <select id="getTopPollutionTypesByCount" resultType="string">
+        SELECT pollution_type
+        FROM work_orders
+        WHERE pollution_type IS NOT NULL
+        AND (order_status IS NULL OR order_status != '不受理')
+        AND pollution_type !=''
+        <if test="startTime!= null and startTime != ''">
+            AND report_time >= #{startTime}
+        </if>
+        <if test="platform!= null and platform != ''">
+            AND platform = #{platform}
+        </if>
+        <if test="endTime!= null and endTime != ''">
+            AND report_time &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+        </if>
+        GROUP BY pollution_type
+        ORDER BY COUNT(*) DESC
+            LIMIT #{limit}
+    </select>
+    <update id="normalizeDistrict">
+        UPDATE work_orders
+        SET event_district = CASE
+                                 WHEN event_district IN ('寻甸', '寻甸县') THEN '寻甸回族彝族自治县'
+                                 WHEN event_district IN ('禄劝', '禄劝县') THEN '禄劝彝族苗族自治县'
+                                 WHEN event_district IN ('石林', '石林县') THEN '石林彝族自治县'
+                                 WHEN event_district = '水富县' THEN '水富市'
+                                 WHEN event_district = '晋宁县' THEN '晋宁区'
+                                 WHEN event_district = '澄江县' THEN '澄江市'
+                                 WHEN event_district = '沾益县' THEN '沾益区'
+                                 WHEN event_district = '江川县' THEN '江川区'
+                                 WHEN event_district = '禄丰县' THEN '禄丰市'
+                                 ELSE event_district
+            END
+        WHERE event_district IS NOT NULL
+          AND event_district IN (
+                                 '寻甸', '寻甸县',
+                                 '禄劝', '禄劝县',
+                                 '石林', '石林县',
+                                 '水富县',
+                                 '晋宁县',
+                                 '澄江县',
+                                 '沾益县',
+                                 '江川县',
+                                 '禄丰县'
+            )
+    </update>
+
+    <update id="normalizeCityByDistrict">
+        UPDATE work_orders
+        SET event_city = CASE
+                             WHEN event_district IN ('寻甸回族彝族自治县', '禄劝彝族苗族自治县', '石林彝族自治县', '晋宁区') THEN '昆明市'
+                             WHEN event_district = '水富市' THEN '昭通市'
+                             WHEN event_district = '澄江市' THEN '玉溪市'
+                             WHEN event_district = '沾益区' THEN '曲靖市'
+                             WHEN event_district = '江川区' THEN '玉溪市'
+                             WHEN event_district = '禄丰市' THEN '楚雄彝族自治州'
+                             ELSE event_city
+            END
+        WHERE event_district IS NOT NULL
+          AND event_district IN (
+                                 '寻甸回族彝族自治县',
+                                 '禄劝彝族苗族自治县',
+                                 '石林彝族自治县',
+                                 '晋宁区',
+                                 '水富市',
+                                 '澄江市',
+                                 '沾益区',
+                                 '江川区',
+                                 '禄丰市'
+            )
+    </update>
+</mapper>

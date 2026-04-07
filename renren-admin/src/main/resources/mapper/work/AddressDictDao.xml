@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="io.renren.modules.work.dao.AddressDictDao">
+
+    <resultMap type="io.renren.modules.work.entity.AddressDictEntity" id="addressDictMap">
+        <result property="id" column="id"/>
+        <result property="keyword" column="keyword"/>
+        <result property="fullName" column="full_name"/>
+        <result property="level" column="level"/>
+    </resultMap>
+    <select id="selectByLevel"
+            resultType="io.renren.modules.work.entity.AddressDictEntity">
+        SELECT
+            id,
+            code,
+            parent_code AS parentCode,
+            full_name AS fullName,
+            keyword,
+            level
+        FROM address_dict
+        WHERE level = #{level}
+        ORDER BY LENGTH(keyword) DESC
+    </select>
+
+    <select id="selectByParentCode"
+            resultType="io.renren.modules.work.entity.AddressDictEntity">
+        SELECT
+            id,
+            code,
+            parent_code AS parentCode,
+            full_name AS fullName,
+            keyword,
+            level
+        FROM address_dict
+        WHERE parent_code = #{parentCode}
+          AND level = 3
+        ORDER BY LENGTH(keyword) DESC
+    </select>
+    <!-- ================= 按 code 查询 ================= -->
+    <select id="selectByCode"
+            parameterType="string">
+        SELECT
+            id,
+            code,
+            parent_code,
+            level,
+            keyword,
+            full_name
+        FROM address_dict
+        WHERE code = #{code}
+            LIMIT 1
+    </select>
+</mapper>

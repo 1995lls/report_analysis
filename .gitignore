@@ -1,0 +1,63 @@
+### Java / Maven ###
+# 忽略所有目录下的 target 文件夹（这是最关键的修改）
+**/target/
+**/bin/
+
+# Maven 打包的日志和临时文件
+*.log
+hs_err_*
+replay_pid*.log
+
+# Maven 版本控制备份
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
+
+### IDE (IntelliJ IDEA) ###
+# 忽略根目录和子模块下的 .idea
+**/.idea/
+
+# 忽略所有模块描述文件 (.iml)，包括 renren-admin.iml 等
+**/*.iml
+
+# 忽略工作空间文件
+*.iws
+*.ipr
+
+# 忽略编译输出目录
+**/out/
+
+### OS / System ###
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+### Temp Files ###
+*.tmp
+*.bak
+*.swp
+*~
+
+### Specific Config (Renren Security) ###
+# 针对多模块结构，精确匹配子模块下的配置文件
+# 如果不想上传开发环境配置，请取消下面的注释
+
+# renren-admin 模块
+renren-admin/src/main/resources/application-dev.yml
+renren-admin/src/main/resources/application-prod.yml
+
+# renren-api 模块 (如果有)
+renren-api/src/main/resources/application-dev.yml
+renren-api/src/main/resources/application-prod.yml
+
+# renren-generator 模块 (代码生成器通常也有配置)
+renren-generator/src/main/resources/application-dev.yml
